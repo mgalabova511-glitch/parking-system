@@ -1,0 +1,10 @@
+pip install fastapi uvicorn opencv-python easyocr requests jinja2
+pip install -r requirements.txt
+pip install fastapi uvicorn easyocr opencv-python requests jinja2 python-multipart
+uvicorn main_web:app --reload
+http://192.168.4.1/stream
+python ai_engine.py
+uvicorn main_web:app --reload --host 0.0.0.0 --port 8000
+http://localhost:8000
+http://192.168.4.1/capture
+.\venv\Scripts\Activate.ps1

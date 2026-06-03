@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Parking Admin</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
+    <link rel="stylesheet" href="{{ request.url_for('static', path='css/style.css') }}">
+</head>
+<body class="bg-light">
+<nav class="navbar navbar-dark bg-dark shadow-sm">
+    <div class="container">
+        <span class="navbar-brand mb-0 h1">🚗 Система за управление на паркинг</span>
+        <div>
+            <a href="/settings" class="btn btn-light fw-bold">⚙️ Настройки</a>
+            <button class="btn btn-warning fw-bold" onclick="manualOpen()">⬆️ РЪЧНО ОТВАРЯНЕ</button>
+        </div>
+    </div>
+</nav>
+
+<!-- Search Bar + Refresh Button -->
+<div class="container mt-4">
+    <div class="row mb-3">
+        <div class="col-md-4">
+            <input class="form-control" id="search" placeholder="Търси по регистрационен номер">
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" id="filter">
+                <option value="">Всички</option>
+                <option value="parked">Само паркирани</option>
+                <option value="exited">Само излезли</option>
+                <option value="today">Само днес</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-primary" onclick="searchLogs()">🔍 Търси</button>
+        </div>
+        <div class="col-md-1">
+            <button class="btn btn-secondary" onclick="refreshLogs()">🔄 Обнови</button>
+        </div>
+        <div class="col-md-2">
+            <button class="btn btn-success" onclick="showAddCarModal()">+ Добави кола</button>
+        </div>
+    </div>
+</div>
+
+<!-- Logs Table -->
+<div class="container mt-4">
+    <h2 class="text-secondary">📊 Движение на автомобили</h2>
+    <div class="card shadow border-0">
+        <div class="card-body p-0">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Рег. Номер</th>
+                        <th>Влизане</th>
+                        <th>Излизане</th>
+                        <th>Статус</th>
+                        <th>Сума</th>
+                        <th>Действие</th>
+                    </tr>
+                </thead>
+                <tbody id="log-table"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Add Car Modal -->
+<div class="modal fade" tabindex="-1" id="addCarModal">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Добави кола ръчно</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="text" id="newPlate" class="form-control" placeholder="Въведи номер (напр. CB1234AB)">
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Затвори</button>
+                <button type="button" class="btn btn-primary" onclick="addCar()">Добави</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // Ръчно отваряне на бариерата
+    function manualOpen() {
+        fetch('/open-manual')
+            .then(response => response.json())
+            .then(data => alert(data.status === 'success' ? "✅ " + data.message : "❌ " + data.message))
+            .catch(error => alert("❌ Грешка при връзка: " + error));
+    }
+
+    // Търсене с филтър
+    function searchLogs() {
+        const plate = document.getElementById("search").value;
+        const filter = document.getElementById("filter").value;
+        fetch(`/search?plate=${encodeURIComponent(plate)}&filter=${encodeURIComponent(filter)}`)
+            .then(response => response.json())
+            .then(updateTableData)
+            .catch(error => console.error('Грешка при търсене:', error));
+    }
+
+    // Показване на модалния прозорец за добавяне на кола
+    function showAddCarModal() {
+        const modal = new bootstrap.Modal(document.getElementById('addCarModal'));
+        modal.show();
+    }
+
+    // Добавяне на кола ръчно
+    function addCar() {
+        const plate = document.getElementById("newPlate").value.trim().toUpperCase();
+        if (!plate) {
+            alert("Моля, въведете регистрационен номер.");
+            return;
+        }
+
+        fetch("/add-car", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({ plate })
+        })
+        .then(response => response.json())
+        .then(data => {
+            if (data.status === 'success') {
+                document.getElementById("newPlate").value = "";
+                const modal = bootstrap.Modal.getInstance(document.getElementById('addCarModal'));
+                modal.hide();
+                refreshLogs();  // веднага обновява списъка
+                alert("✅ Колата е добавена успешно.");
+            } else {
+                alert("❌ " + data.message);
+            }
+        })
+        .catch(error => {
+            console.error('Грешка при добавяне:', error);
+            alert("❌ Грешка при добавяне на кола.");
+        });
+    }
+
+    // Обновяване на таблицата с данни
+    function updateTableData(data) {
+        const tbody = document.getElementById("log-table");
+        tbody.innerHTML = "";
+        data.forEach(log => {
+            const row = document.createElement("tr");
+            const exitTime = log[3] ? log[3] : "---";
+            const status = log[4] === 'parked' ? 'Паркирана' : 'Напуснала';
+            const amount = log[5] !== null ? parseFloat(log[5]).toFixed(2) : "0.00";
+            row.innerHTML = `
+                <td>${log[1]}</td>
+                <td>${log[2]}</td>
+                <td>${exitTime}</td>
+                <td>${status}</td>
+                <td>${amount} €</td>
+                <td><button onclick="deleteLog(${log[0]})" class="btn btn-sm btn-danger">Изтрий</button></td>
+            `;
+            tbody.appendChild(row);
+        });
+    }
+
+    // Изтриване на запис
+    function deleteLog(id) {
+        if (!confirm("Сигурни ли сте, че искате да изтриете записа?")) return;
+
+        fetch(`/delete/${id}`, { method: "DELETE" })
+            .then(() => refreshLogs())
+            .catch(error => console.error('Грешка при изтриване:', error));
+    }
+
+    // Ръчно опресняване на списъка (без филтър)
+    function refreshLogs() {
+        fetch('/api/logs')
+            .then(response => response.json())
+            .then(data => updateTableData(data))
+            .catch(error => console.error('Грешка при обновяване:', error));
+    }
+
+    // Първоначално зареждане на таблицата
+    refreshLogs();
+</script>
+</body>
+</html>
